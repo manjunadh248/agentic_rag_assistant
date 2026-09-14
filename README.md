@@ -14,7 +14,6 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Docker](https://img.shields.io/badge/Docker-compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](./LICENSE)
 
 <img src="docs/hero-dark.png" alt="Agentic RAG Assistant — streaming answer with live agent timeline and cited sources" width="100%" />
 
@@ -140,8 +139,8 @@ sequenceDiagram
 ## 🚀 Quickstart
 
 ```bash
-git clone https://github.com/dkleptsov/agentic-rag-assistant.git
-cd agentic-rag-assistant
+git clone https://github.com/YOUR_USERNAME/evidencegraph.git
+cd evidencegraph
 cp .env.example .env      # fill in GOOGLE_API_KEY (TAVILY_API_KEY + LANGSMITH_* recommended)
 ```
 
@@ -288,14 +287,6 @@ docker-compose.yml    backend (uvicorn) + frontend (nginx)
 - Online evaluation + the in-UI feedback loop wired to `/api/feedback`
 - Auth and per-user document collections
 
-## 👤 Author
+## 📄 CV
 
-**manjunadh** — AI/ML Engineer (agentic LLM systems · applied ML · full-stack)
-
-[![Website](https://img.shields.io/badge/Website-kleptsov.com-58A6FF?style=for-the-badge&logo=safari&logoColor=white)](https://kleptsov.com)
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/kleptsov/)
-[![GitHub](https://img.shields.io/badge/GitHub-dkleptsov-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/dkleptsov)
-
-## 📄 License
-
-[MIT](./LICENSE) © 2026 manjunadh
+[View the project owner's CV](https://drive.google.com/file/d/1J84HXx_llw12Te-dajWNc3zKPMAxm0c3/view?usp=drive_link)
