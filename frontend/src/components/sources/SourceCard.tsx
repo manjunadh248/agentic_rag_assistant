@@ -5,7 +5,7 @@ export function SourceCard({ source, index }: { source: Source; index: number })
   const Icon = source.kind === "web" ? Globe : FileText;
   return (
     <article
-      id={`source-idx-${index}`}
+      id={`source-citation-${source.citation}`}
       className="scroll-mt-4 rounded-lg border border-border bg-surface-2 p-3 transition-shadow target:ring-2 target:ring-accent"
     >
       <div className="flex items-start gap-2">

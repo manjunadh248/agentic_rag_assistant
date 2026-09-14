@@ -1,6 +1,6 @@
 import { useCallback, useReducer, useRef } from "react";
 import { parseSSEStream } from "@/lib/sse";
-import type { AgentEvent, Source, StepStatus } from "@/lib/events";
+import type { AgentEvent, ResearchGraph, ResearchMode, Source, StepStatus } from "@/lib/events";
 
 export interface TimelineNode {
   id: string;
@@ -22,6 +22,8 @@ interface StreamState {
   sources: Source[];
   error?: string;
   threadId?: string;
+  mode: ResearchMode;
+  graph?: ResearchGraph;
 }
 
 const initial: StreamState = {
@@ -30,10 +32,11 @@ const initial: StreamState = {
   answer: "",
   timeline: [],
   sources: [],
+  mode: "research",
 };
 
 type Action =
-  | { kind: "user"; text: string }
+  | { kind: "user"; text: string; mode: ResearchMode }
   | { kind: "event"; event: AgentEvent }
   | { kind: "abort" };
 
@@ -42,10 +45,13 @@ function reducer(s: StreamState, a: Action): StreamState {
     return {
       ...s,
       status: "streaming",
+      mode: a.mode,
       messages: [...s.messages, { role: "user", content: a.text }],
       answer: "",
       timeline: [],
-      sources: [],
+      // Keep previous-turn source cards mounted so citations in chat history
+      // continue to resolve after the user asks a follow-up question.
+      sources: s.sources,
       error: undefined,
     };
   }
@@ -86,6 +92,10 @@ function reducer(s: StreamState, a: Action): StreamState {
       const fresh = e.sources.filter((x) => !seen.has(x.id));
       return { ...s, sources: [...s.sources, ...fresh] };
     }
+    case "planning":
+      return { ...s, mode: e.mode };
+    case "research_complete":
+      return { ...s, graph: e.graph };
     case "error":
       return { ...s, status: e.fatal ? "error" : s.status, error: e.message };
     case "end": {
@@ -104,17 +114,17 @@ export function useAgentStream() {
   const abortRef = useRef<AbortController | null>(null);
   const threadRef = useRef<string | undefined>(undefined);
 
-  const send = useCallback(async (message: string) => {
+  const send = useCallback(async (message: string, mode: ResearchMode = state.mode) => {
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
-    dispatch({ kind: "user", text: message });
+    dispatch({ kind: "user", text: message, mode });
 
     try {
       const res = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ message, thread_id: threadRef.current }),
+        body: JSON.stringify({ message, thread_id: threadRef.current, mode }),
         signal: ac.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -131,7 +141,7 @@ export function useAgentStream() {
         });
       }
     }
-  }, []);
+  }, [state.mode]);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();

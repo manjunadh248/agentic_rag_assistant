@@ -2,15 +2,18 @@ import { useEffect, useRef } from "react";
 import { Sparkles } from "lucide-react";
 import type { ChatMessage } from "@/hooks/useAgentStream";
 import { MessageBubble } from "./MessageBubble";
+import type { Source } from "@/lib/events";
 
 export function MessageList({
   messages,
   liveAnswer,
   streaming,
+  sources,
 }: {
   messages: ChatMessage[];
   liveAnswer: string;
   streaming: boolean;
+  sources: Source[];
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
@@ -40,11 +43,11 @@ export function MessageList({
       ) : (
         <div className="mx-auto flex max-w-3xl flex-col gap-5">
           {messages.map((m, i) => (
-            <MessageBubble key={i} role={m.role} content={m.content} />
+            <MessageBubble key={i} role={m.role} content={m.content} sources={sources} />
           ))}
-          {liveAnswer && <MessageBubble role="assistant" content={liveAnswer} streaming />}
+          {liveAnswer && <MessageBubble role="assistant" content={liveAnswer} streaming sources={sources} />}
           {streaming && !liveAnswer && (
-            <MessageBubble role="assistant" content="" streaming />
+            <MessageBubble role="assistant" content="" streaming sources={sources} />
           )}
           <div ref={endRef} />
         </div>

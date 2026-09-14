@@ -3,11 +3,13 @@ import { ThemeToggle } from "./ThemeToggle";
 import { UploadDialog } from "@/components/upload/UploadDialog";
 
 export function AppShell({
+  sidebar,
   health,
   chat,
   inspector,
   onIngested,
 }: {
+  sidebar?: ReactNode;
   health?: ReactNode;
   chat: ReactNode;
   inspector: ReactNode;
@@ -28,9 +30,10 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1fr_360px]">
-        <div className="min-h-0 border-r border-border">{chat}</div>
-        <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto bg-bg p-4 lg:flex">
+      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[220px_1fr_360px]">
+        <aside className="hidden min-h-0 border-r border-border bg-surface p-4 lg:block">{sidebar}</aside>
+        <div id="research" className="min-h-0 border-r border-border">{chat}</div>
+        <aside id="sources" className="hidden min-h-0 flex-col gap-4 overflow-y-auto bg-bg p-4 lg:flex">
           {inspector}
         </aside>
       </main>

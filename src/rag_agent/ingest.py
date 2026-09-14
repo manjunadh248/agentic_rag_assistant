@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from langchain_community.document_loaders import PyPDFLoader, TextLoader
@@ -34,7 +33,9 @@ def ingest_paths(paths: list[str]) -> int:
     for p in paths:
         loaded = _load_file(p)
         for d in loaded:
-            d.metadata.setdefault("source", os.path.basename(p))
+            # Loader metadata may contain an absolute temporary upload path.
+            # Keep only the original filename in both persisted chunks and UI citations.
+            d.metadata["source"] = Path(p).name
         docs.extend(loaded)
 
     if not docs:

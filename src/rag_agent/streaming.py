@@ -13,6 +13,8 @@ from typing import Any, AsyncIterator
 
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
+from rag_agent.evidence import build_evidence_graph
+
 
 def _sse(event: str, data: dict) -> dict:
     """Shape expected by sse_starlette.EventSourceResponse."""
@@ -28,16 +30,21 @@ async def agent_event_stream(
     agent,
     message: str,
     thread_id: str,
+    mode: str = "quick",
     is_disconnected=None,
 ) -> AsyncIterator[dict]:
     """Yield SSE event dicts for a single chat turn."""
     config = {"configurable": {"thread_id": thread_id}}
     seen_tool_starts: set[str] = set()
+    collected_sources: list[dict] = []
+    answer_parts: list[str] = []
 
     yield _sse("start", {"thread_id": thread_id})
+    if mode != "quick":
+        yield _sse("planning", {"thread_id": thread_id, "mode": mode})
 
     try:
-        async for mode, chunk in agent.astream(
+        async for stream_mode, chunk in agent.astream(
             {"messages": [{"role": "user", "content": message}]},
             config=config,
             stream_mode=["messages", "updates", "custom"],
@@ -45,11 +52,12 @@ async def agent_event_stream(
             if is_disconnected is not None and await is_disconnected():
                 break
 
-            if mode == "messages":
+            if stream_mode == "messages":
                 msg, meta = chunk
                 if isinstance(msg, AIMessageChunk):
                     text = msg.text  # concatenates text blocks, ignores reasoning
                     if text:
+                        answer_parts.append(text)
                         yield _sse(
                             "token",
                             {
@@ -59,7 +67,7 @@ async def agent_event_stream(
                             },
                         )
 
-            elif mode == "updates":
+            elif stream_mode == "updates":
                 for node_name, node_update in (chunk or {}).items():
                     messages = (node_update or {}).get("messages", []) or []
                     for m in messages:
@@ -92,16 +100,45 @@ async def agent_event_stream(
                                 },
                             )
 
-            elif mode == "custom":
+            elif stream_mode == "custom":
                 if isinstance(chunk, dict) and chunk.get("kind") == "sources":
+                    sources = chunk.get("sources", [])
+                    collected_sources.extend(sources)
                     yield _sse(
                         "sources",
                         {
                             "thread_id": thread_id,
                             "tool": chunk.get("tool", ""),
-                            "sources": chunk.get("sources", []),
+                            "sources": sources,
                         },
                     )
+
+        if mode != "quick":
+            graph = build_evidence_graph("".join(answer_parts), collected_sources)
+            for claim in graph.claims:
+                yield _sse("claim_detected", {"thread_id": thread_id, "claim": claim.model_dump()})
+                for evidence_id in claim.evidence_ids:
+                    yield _sse(
+                        "evidence_linked",
+                        {
+                            "thread_id": thread_id,
+                            "claim_id": claim.id,
+                            "evidence_id": evidence_id,
+                        },
+                    )
+            for contradiction in graph.contradictions:
+                yield _sse(
+                    "contradiction_detected",
+                    {"thread_id": thread_id, "contradiction": contradiction.model_dump()},
+                )
+            yield _sse(
+                "confidence_updated",
+                {"thread_id": thread_id, "confidence": graph.confidence.model_dump()},
+            )
+            yield _sse(
+                "research_complete",
+                {"thread_id": thread_id, "graph": graph.model_dump(), "mode": mode},
+            )
 
     except Exception as exc:  # surface as a fatal SSE error, don't 500 mid-stream
         yield _sse(

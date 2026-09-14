@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Upload, X, Loader2, FileUp } from "lucide-react";
 import { uploadDocuments } from "@/lib/api";
 
@@ -17,12 +17,25 @@ export function UploadDialog({ onIngested }: { onIngested?: (chunks: number) => 
       const r = await uploadDocuments(Array.from(files));
       setResult(`Indexed ${r.chunks_added} chunks from ${r.files.length} file(s).`);
       onIngested?.(r.chunks_added);
+      // A successful upload is complete; close the dialog and clear the native
+      // input so selecting the same file again triggers onChange.
+      setOpen(false);
+      if (inputRef.current) inputRef.current.value = "";
     } catch (e) {
       setResult(`Upload failed: ${String(e)}`);
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, busy]);
 
   return (
     <>
@@ -40,12 +53,15 @@ export function UploadDialog({ onIngested }: { onIngested?: (chunks: number) => 
           onClick={() => !busy && setOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-xl border border-border bg-surface p-5 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="upload-dialog-title"
+            className="max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-surface p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-semibold">Add documents to the knowledge base</h3>
-              <button onClick={() => !busy && setOpen(false)} className="text-muted hover:text-fg">
+              <h3 id="upload-dialog-title" className="font-semibold">Add documents to the knowledge base</h3>
+              <button aria-label="Close upload dialog" onClick={() => !busy && setOpen(false)} className="text-muted hover:text-fg">
                 <X className="h-4 w-4" />
               </button>
             </div>

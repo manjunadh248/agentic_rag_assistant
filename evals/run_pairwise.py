@@ -10,20 +10,21 @@ from __future__ import annotations
 
 from langchain.agents import create_agent
 from langchain_core.messages import ToolMessage
-from langchain_openai import ChatOpenAI
 from langsmith import Client
 from langsmith.evaluation import evaluate_comparative
 
 from evals.create_dataset import DATASET_NAME
 from rag_agent.agent import SYSTEM_PROMPT
+from rag_agent.config import settings
+from rag_agent.llms import chat_model, fast_model
 from rag_agent.tools import build_tools
 
-JUDGE_MODEL = "gpt-5.4-mini"
+JUDGE_MODEL = settings.model_fast
 
 
 def _make_target(model_name: str):
     agent = create_agent(
-        model=ChatOpenAI(model=model_name, streaming=False),
+        model=chat_model(model_name, streaming=False),
         tools=build_tools(),
         system_prompt=SYSTEM_PROMPT,
     )
@@ -41,7 +42,7 @@ def _make_target(model_name: str):
     return target
 
 
-_judge = ChatOpenAI(model=JUDGE_MODEL, temperature=0)
+_judge = fast_model(streaming=False)
 
 
 def ranked_preference(runs: list, example) -> dict:
@@ -71,17 +72,17 @@ def main() -> None:
     client = Client()
 
     heavy = client.evaluate(
-        _make_target("gpt-5.5"),
+        _make_target(settings.model_heavy),
         data=DATASET_NAME,
         experiment_prefix="rag-agent-heavy",
-        metadata={"model": "gpt-5.5"},
+        metadata={"model": settings.model_heavy},
         max_concurrency=4,
     )
     fast = client.evaluate(
-        _make_target("gpt-5.4-mini"),
+        _make_target(settings.model_fast),
         data=DATASET_NAME,
         experiment_prefix="rag-agent-fast",
-        metadata={"model": "gpt-5.4-mini"},
+        metadata={"model": settings.model_fast},
         max_concurrency=4,
     )
 

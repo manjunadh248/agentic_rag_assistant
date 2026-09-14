@@ -24,8 +24,10 @@ from openevals.prompts import (
 
 from evals.create_dataset import DATASET_NAME
 from rag_agent.agent import build_agent
+from rag_agent.config import settings
+from rag_agent.llms import fast_model
 
-JUDGE_MODEL = "openai:gpt-5.4-mini"
+JUDGE_MODEL = settings.model_fast
 
 _agent = build_agent()  # no checkpointer: each example is independent
 
@@ -47,13 +49,17 @@ def target(inputs: dict) -> dict:
 # --- evaluators ---------------------------------------------------------------
 
 _correctness_judge = create_llm_as_judge(
-    prompt=CORRECTNESS_PROMPT, model=JUDGE_MODEL, feedback_key="correctness"
+    prompt=CORRECTNESS_PROMPT, judge=fast_model(streaming=False), feedback_key="correctness"
 )
 _groundedness_judge = create_llm_as_judge(
-    prompt=RAG_GROUNDEDNESS_PROMPT, model=JUDGE_MODEL, feedback_key="groundedness"
+    prompt=RAG_GROUNDEDNESS_PROMPT,
+    judge=fast_model(streaming=False),
+    feedback_key="groundedness",
 )
 _relevance_judge = create_llm_as_judge(
-    prompt=RAG_RETRIEVAL_RELEVANCE_PROMPT, model=JUDGE_MODEL, feedback_key="retrieval_relevance"
+    prompt=RAG_RETRIEVAL_RELEVANCE_PROMPT,
+    judge=fast_model(streaming=False),
+    feedback_key="retrieval_relevance",
 )
 
 

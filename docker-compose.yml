@@ -6,8 +6,6 @@ services:
     env_file:
       - .env
     environment:
-      # OPENAI_API_KEY lives in the shell env, not .env — forward it through.
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
       # Keep persisted state inside the mounted volume.
       - CHROMA_DIR=/app/state/chroma_db
       - SQLITE_PATH=/app/state/memory.sqlite

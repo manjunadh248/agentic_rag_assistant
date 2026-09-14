@@ -2,38 +2,51 @@ import { memo, useEffect, useState, type ReactNode, Children } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Copy, Check } from "lucide-react";
+import type { Source } from "@/lib/events";
 
-function scrollToCitation(n: number) {
-  const el = document.getElementById(`source-idx-${n}`);
+function scrollToCitation(citation: string) {
+  const el = document.getElementById(`source-citation-${citation}`);
   if (!el) return;
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   el.classList.add("ring-2", "ring-accent");
   setTimeout(() => el.classList.remove("ring-2", "ring-accent"), 1400);
 }
 
-function CitationChip({ n }: { n: number }) {
+function CitationChip({ citation, index }: { citation: string; index?: number }) {
   return (
     <button
-      onClick={() => scrollToCitation(n)}
+      onClick={() => scrollToCitation(citation)}
       className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent/15 px-1 align-text-top text-[11px] font-semibold text-accent hover:bg-accent/30"
-      title={`Jump to source ${n}`}
+      title={index ? `Jump to source ${index}` : "Source unavailable"}
     >
-      {n}
+      {index ?? "?"}
     </button>
   );
 }
 
-/** Replace [1], [2] ... inside string children with clickable chips. */
-function linkifyCitations(children: ReactNode): ReactNode {
+/** Replace model citation labels with clickable, numbered source chips. */
+function linkifyCitations(children: ReactNode, sources: Source[]): ReactNode {
   return Children.map(children, (child) => {
     if (typeof child !== "string") return child;
     const parts: ReactNode[] = [];
-    const re = /\[(\d+)\]/g;
+    const re = /\[((?:(?:doc|web)-[a-f0-9]{8})(?:\s*,\s*(?:(?:doc|web)-[a-f0-9]{8}))*)\]/g;
     let last = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(child)) !== null) {
       if (m.index > last) parts.push(child.slice(last, m.index));
-      parts.push(<CitationChip key={`${m.index}-${m[1]}`} n={Number(m[1])} />);
+      const citations = m[1].split(/\s*,\s*/);
+      const matchIndex = m.index;
+      citations.forEach((citation, citationIndex) => {
+        const index = sources.findIndex((source) => source.citation === citation);
+        parts.push(
+          <CitationChip
+            key={`${matchIndex}-${citation}`}
+            citation={citation}
+            index={index + 1 || undefined}
+          />,
+        );
+        if (citationIndex < citations.length - 1) parts.push(" ");
+      });
       last = m.index + m[0].length;
     }
     if (last < child.length) parts.push(child.slice(last));
@@ -96,18 +109,20 @@ function CodeBlock({ code, lang, highlight }: { code: string; lang: string; high
 export const Markdown = memo(function Markdown({
   text,
   highlight = true,
+  sources = [],
 }: {
   text: string;
   highlight?: boolean;
+  sources?: Source[];
 }) {
   return (
     <div className="prose-chat text-sm leading-relaxed">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          p: ({ children }) => <p>{linkifyCitations(children)}</p>,
-          li: ({ children }) => <li>{linkifyCitations(children)}</li>,
-          td: ({ children }) => <td>{linkifyCitations(children)}</td>,
+          p: ({ children }) => <p>{linkifyCitations(children, sources)}</p>,
+          li: ({ children }) => <li>{linkifyCitations(children, sources)}</li>,
+          td: ({ children }) => <td>{linkifyCitations(children, sources)}</td>,
           code: ({ className, children, ...props }) => {
             const match = /language-(\w+)/.exec(className || "");
             const isBlock = "node" in props && match;

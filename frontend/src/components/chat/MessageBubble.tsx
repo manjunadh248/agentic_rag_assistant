@@ -1,15 +1,18 @@
 import { Bot, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./Markdown";
+import type { Source } from "@/lib/events";
 
 export function MessageBubble({
   role,
   content,
   streaming = false,
+  sources,
 }: {
   role: "user" | "assistant";
   content: string;
   streaming?: boolean;
+  sources?: Source[];
 }) {
   const isUser = role === "user";
   return (
@@ -32,7 +35,7 @@ export function MessageBubble({
           <p className="whitespace-pre-wrap text-sm">{content}</p>
         ) : (
           <>
-            <Markdown text={content} highlight={!streaming} />
+            <Markdown text={content} highlight={!streaming} sources={sources} />
             {streaming && (
               <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-accent" />
             )}

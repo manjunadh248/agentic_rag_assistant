@@ -96,6 +96,7 @@ async def chat_stream(req: ChatRequest, request: Request) -> EventSourceResponse
         agent,
         message=req.message,
         thread_id=thread_id,
+        mode=req.mode,
         is_disconnected=request.is_disconnected,
     )
     return EventSourceResponse(

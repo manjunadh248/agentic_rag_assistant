@@ -7,6 +7,7 @@ frontend can render citation cards in real time.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 from langchain_core.tools import tool
 from langgraph.config import get_stream_writer
@@ -25,6 +26,12 @@ def _emit_sources(tool_name: str, sources: list[dict]) -> None:
         writer({"kind": "sources", "tool": tool_name, "sources": sources})
 
 
+def _source_id(prefix: str) -> tuple[str, str]:
+    """Return a stable per-source ID and a compact model-facing citation label."""
+    source_id = str(uuid.uuid4())
+    return source_id, f"{prefix}-{source_id[:8]}"
+
+
 @tool("retrieve_documents")
 def retrieve_documents(query: str) -> str:
     """Search the user's private document collection for relevant passages.
@@ -36,21 +43,26 @@ def retrieve_documents(query: str) -> str:
     if not docs:
         return "No relevant passages found in the document collection."
 
-    sources = [
-        {
-            "id": str(uuid.uuid4()),
-            "kind": "document",
-            "title": d.metadata.get("source", "document"),
-            "snippet": d.page_content[:300],
-            "score": d.metadata.get("score"),
-        }
-        for d in docs
-    ]
+    sources = []
+    for d in docs:
+        source_id, citation = _source_id("doc")
+        sources.append(
+            {
+                "id": source_id,
+                "citation": citation,
+                "kind": "document",
+                # Older persisted chunks can still carry full local paths. Never expose
+                # those paths in the browser; a source title should be the filename.
+                "title": Path(str(d.metadata.get("source", "document"))).name,
+                "snippet": d.page_content[:300],
+                "score": d.metadata.get("score"),
+            }
+        )
     _emit_sources("retrieve_documents", sources)
 
     return "\n\n".join(
-        f"[{i + 1}] (source: {d.metadata.get('source', 'document')})\n{d.page_content}"
-        for i, d in enumerate(docs)
+        f"[{source['citation']}] (source: {source['title']})\n{doc.page_content}"
+        for source, doc in zip(sources, docs, strict=True)
     )
 
 
@@ -66,23 +78,26 @@ def _build_web_search_tool():
             """Search the public web for current or external information."""
             result = _tavily.invoke({"query": query})
             results = result.get("results", []) if isinstance(result, dict) else []
-            sources = [
-                {
-                    "id": str(uuid.uuid4()),
-                    "kind": "web",
-                    "title": r.get("title", r.get("url", "result")),
-                    "url": r.get("url"),
-                    "snippet": (r.get("content") or "")[:300],
-                    "score": r.get("score"),
-                }
-                for r in results
-            ]
+            sources = []
+            for r in results:
+                source_id, citation = _source_id("web")
+                sources.append(
+                    {
+                        "id": source_id,
+                        "citation": citation,
+                        "kind": "web",
+                        "title": r.get("title", r.get("url", "result")),
+                        "url": r.get("url"),
+                        "snippet": (r.get("content") or "")[:300],
+                        "score": r.get("score"),
+                    }
+                )
             _emit_sources("web_search", sources)
             if not sources:
                 return "No web results found."
             return "\n\n".join(
-                f"[{i + 1}] {s['title']} ({s.get('url')})\n{s['snippet']}"
-                for i, s in enumerate(sources)
+                f"[{s['citation']}] {s['title']} ({s.get('url')})\n{s['snippet']}"
+                for s in sources
             )
 
         return web_search
@@ -100,22 +115,25 @@ def _build_web_search_tool():
         except Exception as exc:  # rate limits etc. — degrade gracefully
             return f"Web search temporarily unavailable: {exc}"
         results = results if isinstance(results, list) else []
-        sources = [
-            {
-                "id": str(uuid.uuid4()),
-                "kind": "web",
-                "title": r.get("title", r.get("link", "result")),
-                "url": r.get("link"),
-                "snippet": (r.get("snippet") or "")[:300],
-            }
-            for r in results
-        ]
+        sources = []
+        for r in results:
+            source_id, citation = _source_id("web")
+            sources.append(
+                {
+                    "id": source_id,
+                    "citation": citation,
+                    "kind": "web",
+                    "title": r.get("title", r.get("link", "result")),
+                    "url": r.get("link"),
+                    "snippet": (r.get("snippet") or "")[:300],
+                }
+            )
         _emit_sources("web_search", sources)
         if not sources:
             return "No web results found."
         return "\n\n".join(
-            f"[{i + 1}] {s['title']} ({s.get('url')})\n{s['snippet']}"
-            for i, s in enumerate(sources)
+            f"[{s['citation']}] {s['title']} ({s.get('url')})\n{s['snippet']}"
+            for s in sources
         )
 
     return web_search
