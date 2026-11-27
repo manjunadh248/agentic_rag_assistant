@@ -13,7 +13,7 @@ from langchain_core.tools import tool
 from langgraph.config import get_stream_writer
 
 from rag_agent.config import settings
-from rag_agent.vectorstore import get_vectorstore
+from rag_agent.vectorstore import collection_count, get_vectorstore
 
 
 def _emit_sources(tool_name: str, sources: list[dict]) -> None:
@@ -36,10 +36,34 @@ def _source_id(prefix: str) -> tuple[str, str]:
 def retrieve_documents(query: str) -> str:
     """Search the user's private document collection for relevant passages.
 
-    Use this for anything that might be answered by the ingested documents.
+    Use this for anything that might be answered by the ingested documents,
+    including candidate resumes, personal profiles, documentation, or FAQs.
     """
-    retriever = get_vectorstore().as_retriever(search_kwargs={"k": settings.retriever_k})
+    vs = get_vectorstore()
+    total = collection_count()
+    k = max(settings.retriever_k, min(8, total)) if total > 0 else settings.retriever_k
+
+    query_lower = query.lower()
+    is_personal_query = any(
+        kw in query_lower
+        for kw in [
+            "name", "who am i", "who is", "author", "candidate", "whose",
+            "contact", "email", "phone", "profile", "resume", "cv", "myself", "me"
+        ]
+    )
+
+    retriever = vs.as_retriever(search_kwargs={"k": k})
     docs = retriever.invoke(query)
+
+    if is_personal_query:
+        # Also query candidate profile and header terms so author/name chunks are prioritized
+        extra_docs = retriever.invoke("candidate name contact profile resume email author")
+        seen_texts = {d.page_content for d in docs}
+        for d in reversed(extra_docs):
+            if d.page_content not in seen_texts:
+                docs.insert(0, d)
+                seen_texts.add(d.page_content)
+
     if not docs:
         return "No relevant passages found in the document collection."
 

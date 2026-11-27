@@ -21,7 +21,7 @@ from rag_agent.schemas import (
     IngestResponse,
 )
 from rag_agent.streaming import agent_event_stream
-from rag_agent.vectorstore import collection_count
+from rag_agent.vectorstore import collection_count, get_vectorstore
 
 
 @asynccontextmanager
@@ -58,6 +58,38 @@ async def health() -> HealthResponse:
         langsmith_tracing=settings.langsmith_tracing,
         documents_indexed=collection_count(),
     )
+
+
+@app.get("/api/documents")
+async def list_documents() -> list[dict]:
+    """Return all unique indexed document filenames and their chunk counts."""
+    try:
+        col = get_vectorstore()._collection
+        data = col.get(include=["metadatas"])
+        counts: dict[str, int] = {}
+        for m in (data.get("metadatas") or []):
+            if m and "source" in m:
+                s = str(m["source"])
+                counts[s] = counts.get(s, 0) + 1
+        return [{"name": name, "chunks": count} for name, count in sorted(counts.items())]
+    except Exception:
+        return []
+
+
+@app.delete("/api/documents/{name:path}")
+async def delete_document(name: str) -> dict:
+    """Delete all chunks for a specific document filename."""
+    try:
+        col = get_vectorstore()._collection
+        res = col.get(include=["metadatas"])
+        ids_to_del = [
+            i for i, m in zip(res["ids"], res["metadatas"]) if m and m.get("source") == name
+        ]
+        if ids_to_del:
+            col.delete(ids=ids_to_del)
+        return {"ok": True, "deleted": len(ids_to_del), "name": name}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 @app.post("/api/ingest", response_model=IngestResponse)

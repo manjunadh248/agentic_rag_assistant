@@ -5,7 +5,13 @@ import { Composer } from "./Composer";
 
 type Stream = ReturnType<typeof useAgentStream>;
 
-export function ChatPanel({ stream }: { stream: Stream }) {
+export function ChatPanel({
+  stream,
+  onIngested,
+}: {
+  stream: Stream;
+  onIngested?: (chunks: number) => void;
+}) {
   const streaming = stream.status === "streaming";
   return (
     <div className="flex h-full flex-col">
@@ -21,7 +27,12 @@ export function ChatPanel({ stream }: { stream: Stream }) {
           {stream.error}
         </div>
       )}
-      <Composer onSend={stream.send} onStop={stream.stop} streaming={streaming} />
+      <Composer
+        onSend={stream.send}
+        onStop={stream.stop}
+        streaming={streaming}
+        onIngested={onIngested}
+      />
     </div>
   );
 }

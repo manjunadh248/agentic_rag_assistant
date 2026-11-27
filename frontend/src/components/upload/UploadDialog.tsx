@@ -2,8 +2,25 @@ import { useEffect, useRef, useState } from "react";
 import { Upload, X, Loader2, FileUp } from "lucide-react";
 import { uploadDocuments } from "@/lib/api";
 
-export function UploadDialog({ onIngested }: { onIngested?: (chunks: number) => void }) {
-  const [open, setOpen] = useState(false);
+export function UploadDialog({
+  onIngested,
+  trigger,
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  onIngested?: (chunks: number) => void;
+  trigger?: React.ReactNode | ((openDialog: () => void) => React.ReactNode);
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = (val: boolean) => {
+    if (!isControlled) setInternalOpen(val);
+    onOpenChange?.(val);
+  };
+
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -39,13 +56,19 @@ export function UploadDialog({ onIngested }: { onIngested?: (chunks: number) => 
 
   return (
     <>
-      <button
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm hover:bg-surface-2"
-      >
-        <Upload className="h-4 w-4" />
-        Upload docs
-      </button>
+      {typeof trigger === "function" ? (
+        trigger(() => setOpen(true))
+      ) : trigger !== undefined ? (
+        <span onClick={() => setOpen(true)}>{trigger}</span>
+      ) : !isControlled ? (
+        <button
+          onClick={() => setOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm hover:bg-surface-2"
+        >
+          <Upload className="h-4 w-4" />
+          Upload docs
+        </button>
+      ) : null}
 
       {open && (
         <div

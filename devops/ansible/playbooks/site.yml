@@ -1,0 +1,17 @@
+# Master Deployment Playbook
+---
+- name: Deploy and Manage Agentic RAG Assistant Infrastructure
+  hosts: local
+  gather_facts: yes
+  vars_files:
+    - ../group_vars/all.yml
+
+  roles:
+    - role: prerequisites
+      tags: [prereqs]
+    - role: docker_setup
+      tags: [docker]
+    - role: app_deploy
+      tags: [deploy]
+    - role: health_check
+      tags: [health]

@@ -1,0 +1,32 @@
+# Role: health_check
+# Probes FastAPI /api/health and React frontend HTTP status
+---
+- name: Wait for FastAPI backend health check to respond with 200 OK
+  ansible.builtin.uri:
+    url: "{{ health_url }}"
+    method: GET
+    status_code: 200
+    return_content: yes
+  register: api_health_result
+  until: api_health_result.status == 200 and (api_health_result.json.status is defined and api_health_result.json.status == 'ok')
+  retries: "{{ health_check_retries }}"
+  delay: "{{ health_check_delay }}"
+
+- name: Display backend health check verification
+  ansible.builtin.debug:
+    msg:
+      - "Status: {{ api_health_result.json.status }}"
+      - "Fast Model: {{ api_health_result.json.model_fast }}"
+      - "Documents Indexed: {{ api_health_result.json.documents_indexed }}"
+      - "Web Backend: {{ api_health_result.json.web_backend }}"
+
+- name: Verify React frontend HTTP endpoint
+  ansible.builtin.uri:
+    url: "{{ frontend_url }}"
+    method: GET
+    status_code: 200
+  register: frontend_check
+
+- name: Confirm full deployment success
+  ansible.builtin.debug:
+    msg: "Deployment Successful! Frontend is live at {{ frontend_url }} and Backend is live at {{ health_url }}."

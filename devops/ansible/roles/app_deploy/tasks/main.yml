@@ -1,0 +1,32 @@
+# Role: app_deploy
+# Configures environment variables and launches application via Docker Compose
+---
+- name: Verify .env configuration exists in project root
+  ansible.builtin.stat:
+    path: "{{ project_root }}/.env"
+  register: env_file_stat
+
+- name: Create .env from template if missing
+  ansible.builtin.copy:
+    src: "{{ project_root }}/.env.example"
+    dest: "{{ project_root }}/.env"
+    mode: "0600"
+  when: not env_file_stat.stat.exists
+
+- name: Build and deploy containers using Docker Compose
+  ansible.builtin.command:
+    cmd: docker compose up -d --build
+    chdir: "{{ project_root }}"
+  register: compose_up_result
+  changed_when: "'Created' in compose_up_result.stdout or 'Starting' in compose_up_result.stdout or 'Recreated' in compose_up_result.stdout"
+
+- name: Check running container status
+  ansible.builtin.command:
+    cmd: docker compose ps
+    chdir: "{{ project_root }}"
+  register: running_containers
+  changed_when: false
+
+- name: Output container status
+  ansible.builtin.debug:
+    var: running_containers.stdout_lines

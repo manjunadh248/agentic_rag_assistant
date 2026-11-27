@@ -1,0 +1,11 @@
+docker_host         = "unix:///var/run/docker.sock"
+network_name        = "rag-assistant-network"
+volume_name         = "rag-assistant-state"
+backend_image_name  = "rag-agent-backend:latest"
+frontend_image_name = "rag-agent-frontend:latest"
+backend_port        = 8000
+frontend_port       = 8080
+model_fast          = "gemini-2.5-flash-lite"
+model_heavy         = "gemini-2.5-flash"
+embedding_model     = "gemini-embedding-001"
+web_backend         = "duckduckgo"

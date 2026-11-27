@@ -1,0 +1,21 @@
+# Role: prerequisites
+# Installs core system tools and dependencies on Ubuntu/Debian
+---
+- name: Verify package manager is available
+  ansible.builtin.debug:
+    msg: "Checking system dependencies on {{ ansible_distribution }} {{ ansible_distribution_version }}"
+
+- name: Check essential utility commands
+  ansible.builtin.command:
+    cmd: "which {{ item }}"
+  loop:
+    - curl
+    - git
+  register: utility_check
+  failed_when: false
+  changed_when: false
+
+- name: Display utility presence status
+  ansible.builtin.debug:
+    msg: "Utility '{{ item.item }}' found: {{ item.rc == 0 }}"
+  loop: "{{ utility_check.results }}"

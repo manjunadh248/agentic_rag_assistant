@@ -1,0 +1,26 @@
+# Role: docker_setup
+# Validates Docker daemon and Docker Compose availability
+---
+- name: Check if Docker daemon is running
+  ansible.builtin.command:
+    cmd: docker info
+  register: docker_info
+  failed_when: false
+  changed_when: false
+
+- name: Assert Docker is running
+  ansible.builtin.fail:
+    msg: >
+      Docker is not currently running. Please start Docker Desktop or the
+      Docker service inside WSL2 using 'sudo service docker start'.
+  when: docker_info.rc != 0
+
+- name: Check Docker Compose plugin
+  ansible.builtin.command:
+    cmd: docker compose version
+  register: compose_version
+  changed_when: false
+
+- name: Display Docker & Compose version details
+  ansible.builtin.debug:
+    msg: "Docker is operational. Compose version: {{ compose_version.stdout }}"

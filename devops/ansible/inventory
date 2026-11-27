@@ -1,0 +1,9 @@
+# Ansible Inventory for Local Infrastructure Deployment
+[local]
+localhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3
+
+[app_servers]
+localhost
+
+[monitoring_servers]
+localhost

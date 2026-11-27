@@ -1,14 +1,17 @@
 import { useState, useRef, useEffect } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Paperclip, Square } from "lucide-react";
+import { UploadDialog } from "@/components/upload/UploadDialog";
 
 export function Composer({
   onSend,
   onStop,
   streaming,
+  onIngested,
 }: {
   onSend: (text: string) => void;
   onStop: () => void;
   streaming: boolean;
+  onIngested?: (chunks: number) => void;
 }) {
   const [value, setValue] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -37,6 +40,19 @@ export function Composer({
   return (
     <div className="border-t border-border bg-bg px-4 py-3">
       <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-xl border border-border bg-surface p-2 focus-within:ring-2 focus-within:ring-accent/40">
+        <UploadDialog
+          onIngested={onIngested}
+          trigger={(openDialog) => (
+            <button
+              type="button"
+              onClick={openDialog}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-accent transition-colors"
+              title="Upload docs to knowledge base"
+            >
+              <Paperclip className="h-4 w-4" />
+            </button>
+          )}
+        />
         <textarea
           ref={ref}
           value={value}

@@ -1,19 +1,16 @@
 import type { ReactNode } from "react";
 import { ThemeToggle } from "./ThemeToggle";
-import { UploadDialog } from "@/components/upload/UploadDialog";
 
 export function AppShell({
   sidebar,
   health,
   chat,
   inspector,
-  onIngested,
 }: {
   sidebar?: ReactNode;
   health?: ReactNode;
   chat: ReactNode;
   inspector: ReactNode;
-  onIngested?: (chunks: number) => void;
 }) {
   return (
     <div className="flex h-full flex-col">
@@ -25,7 +22,6 @@ export function AppShell({
         </div>
         <div className="ml-auto flex items-center gap-2">
           {health}
-          <UploadDialog onIngested={onIngested} />
           <ThemeToggle />
         </div>
       </header>

@@ -1,0 +1,11 @@
+# Deployment & Rollout Playbook
+---
+- name: Application Deployment and Health Verification
+  hosts: local
+  gather_facts: no
+  vars_files:
+    - ../group_vars/all.yml
+
+  roles:
+    - role: app_deploy
+    - role: health_check
