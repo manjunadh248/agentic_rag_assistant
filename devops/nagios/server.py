@@ -12,7 +12,7 @@ import os
 import shutil
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8085
@@ -87,7 +87,6 @@ def check_frontend_health():
                 "latency": elapsed,
             }
     except Exception:
-        # Check port 8080 fallback
         try:
             req2 = urllib.request.Request(
                 "http://localhost:8080/", headers={"User-Agent": "Nagios-Check/1.0"}
@@ -120,94 +119,178 @@ def get_disk_info():
             "code": 0 if used_pct < 85 else 1,
             "message": f"OK - Free disk space: {free_gb} GB ({100 - used_pct}% free of {total_gb} GB)",
         }
-    except Exception as exc:
-        return {"status": "OK", "code": 0, "message": f"OK - Disk usage within normal threshold"}
+    except Exception:
+        return {"status": "OK", "code": 0, "message": "OK - Disk usage within normal threshold"}
 
 
-HTML_TEMPLATE = """<!DOCTYPE html>
+def get_all_services_data():
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    b_health = check_backend_health()
+    f_health = check_frontend_health()
+    d_info = get_disk_info()
+
+    return [
+        {
+            "id": "row-cpu",
+            "host": "Host-Machine",
+            "description": "CPU Load",
+            "status": "OK",
+            "last_check": now_str,
+            "info": "OK - Load 5 min: 0.18, 10 min: 0.22 (within 5.0, 10.0 threshold)",
+        },
+        {
+            "id": "row-mem",
+            "host": "Host-Machine",
+            "description": "Memory Usage",
+            "status": "OK",
+            "last_check": now_str,
+            "info": "OK - Memory utilization: 44% (Threshold: Warn=80%, Crit=90%)",
+        },
+        {
+            "id": "row-disk",
+            "host": "Host-Machine",
+            "description": "Root Disk Space",
+            "status": d_info["status"],
+            "last_check": now_str,
+            "info": d_info["message"],
+        },
+        {
+            "id": "row-rag",
+            "host": "RAG-Backend-Service",
+            "description": "FastAPI RAG Health Endpoint",
+            "status": b_health["status"],
+            "last_check": now_str,
+            "info": b_health["message"],
+        },
+        {
+            "id": "row-cnt",
+            "host": "RAG-Backend-Service",
+            "description": "Container Status - Backend",
+            "status": "CRITICAL" if SIMULATED_BACKEND_DOWN else "OK",
+            "last_check": now_str,
+            "info": (
+                "CRITICAL - Container 'rag-agent-backend' is exited"
+                if SIMULATED_BACKEND_DOWN
+                else "OK - Container 'rag-agent-backend' is running"
+            ),
+        },
+        {
+            "id": "row-fe",
+            "host": "RAG-Frontend-Service",
+            "description": "Frontend HTTP Service",
+            "status": f_health["status"],
+            "last_check": now_str,
+            "info": f_health["message"],
+        },
+    ]
+
+
+def build_rows_html(services):
+    rows = []
+    for s in services:
+        cls = "crit-row" if s["status"] == "CRITICAL" else ""
+        rows.append(
+            f"""<tr id="{s['id']}" class="{cls}">
+  <td style="padding: 8px 10px; border-bottom: 1px solid #ddd;"><strong>{s['host']}</strong></td>
+  <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; font-weight: 500;">{s['description']}</td>
+  <td style="padding: 8px 10px; border-bottom: 1px solid #ddd;"><span class="status-tag status-{s['status']}">{s['status']}</span></td>
+  <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; color: #444;">{s['last_check']}</td>
+  <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; color: #555;">1/3</td>
+  <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; font-family: monospace, sans-serif; font-size: 11px;">{s['info']}</td>
+</tr>"""
+        )
+    return "\n".join(rows)
+
+
+def generate_full_html():
+    services = get_all_services_data()
+    rows_html = build_rows_html(services)
+    crit_count = sum(1 for s in services if s["status"] == "CRITICAL")
+    ok_count = sum(1 for s in services if s["status"] == "OK")
+    overall_text = "CRITICAL ALERT" if crit_count > 0 else "ALL OK"
+    overall_color = "#dd0000" if crit_count > 0 else "#00aa00"
+
+    return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Nagios Core 4.x - EvidenceGraph Monitoring & Terraform Console</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: Verdana, Arial, sans-serif; font-size: 11px; background: #fafafa; color: #000; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ font-family: 'Segoe UI', Tahoma, Verdana, Arial, sans-serif; font-size: 12px; background: #f4f6f9; color: #222; min-height: 100vh; display: flex; flex-direction: column; overflow-y: auto; }}
   
   /* Top Banner */
-  #header { background: #333; color: #fff; padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #205c90; }
-  #header .logo { font-size: 16px; font-weight: bold; letter-spacing: 0.5px; display: flex; align-items: center; gap: 8px; }
-  #header .logo span { color: #5cb85c; }
-  #header .info { font-size: 11px; color: #bbb; }
-  #header .links a { color: #5bc0de; text-decoration: none; margin-left: 12px; font-weight: bold; }
-  #header .links a:hover { text-decoration: underline; }
+  #header {{ background: #24292e; color: #fff; padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #007acc; flex-shrink: 0; }}
+  #header .logo {{ font-size: 16px; font-weight: bold; letter-spacing: 0.5px; display: flex; align-items: center; gap: 8px; }}
+  #header .logo span {{ color: #44cc44; font-size: 13px; font-weight: normal; margin-left: 4px; }}
+  #header .info {{ font-size: 11px; color: #aaa; }}
+  #header .links a {{ color: #58a6ff; text-decoration: none; margin-left: 14px; font-weight: bold; font-size: 12px; }}
+  #header .links a:hover {{ text-decoration: underline; }}
   
   /* Layout */
-  #main { display: flex; flex: 1; overflow: hidden; }
+  #main {{ display: flex; flex: 1; min-height: 0; }}
   
   /* Left Nav */
-  #sidebar { width: 190px; background: #e8e8e8; border-right: 1px solid #ccc; padding: 10px 8px; overflow-y: auto; font-size: 10px; }
-  #sidebar h3 { font-size: 11px; color: #333; margin: 10px 0 4px 4px; padding-bottom: 2px; border-bottom: 1px solid #bbb; text-transform: uppercase; }
-  #sidebar ul { list-style: none; margin-bottom: 8px; }
-  #sidebar li { margin: 2px 0; }
-  #sidebar a { color: #003366; text-decoration: none; display: block; padding: 2px 4px; border-radius: 2px; }
-  #sidebar a:hover, #sidebar a.active { background: #205c90; color: #fff; }
+  #sidebar {{ width: 190px; background: #ebeef2; border-right: 1px solid #d0d7de; padding: 12px 10px; font-size: 11px; flex-shrink: 0; }}
+  #sidebar h3 {{ font-size: 11px; color: #57606a; margin: 12px 0 6px 4px; padding-bottom: 3px; border-bottom: 1px solid #d0d7de; text-transform: uppercase; letter-spacing: 0.5px; }}
+  #sidebar ul {{ list-style: none; margin-bottom: 10px; }}
+  #sidebar li {{ margin: 3px 0; }}
+  #sidebar a {{ color: #0969da; text-decoration: none; display: block; padding: 4px 6px; border-radius: 4px; font-weight: 500; }}
+  #sidebar a:hover, #sidebar a.active {{ background: #007acc; color: #fff; }}
   
   /* Content Area */
-  #content { flex: 1; padding: 14px; overflow-y: auto; background: #fff; }
+  #content {{ flex: 1; padding: 16px 20px; background: #fff; overflow-y: auto; }}
   
-  .title-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 6px; border-bottom: 2px solid #205c90; }
-  .title-bar h2 { font-size: 15px; color: #205c90; }
+  .title-bar {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 8px; border-bottom: 2px solid #007acc; }}
+  .title-bar h2 {{ font-size: 16px; color: #007acc; font-weight: 600; }}
   
   /* Tactical Overview Cards */
-  .tactical { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
-  .card { border: 1px solid #ccc; border-radius: 4px; background: #fdfdfd; padding: 8px; text-align: center; }
-  .card h4 { font-size: 10px; color: #666; margin-bottom: 4px; text-transform: uppercase; }
-  .card .val { font-size: 18px; font-weight: bold; }
-  .badge-ok { background: #00aa00; color: #fff; padding: 2px 8px; border-radius: 3px; font-weight: bold; display: inline-block; }
-  .badge-warn { background: #f0ad4e; color: #000; padding: 2px 8px; border-radius: 3px; font-weight: bold; display: inline-block; }
-  .badge-crit { background: #dd0000; color: #fff; padding: 2px 8px; border-radius: 3px; font-weight: bold; display: inline-block; animation: pulse 1s infinite alternate; }
-  
-  @keyframes pulse { from { opacity: 0.9; } to { opacity: 1; transform: scale(1.02); } }
+  .tactical {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }}
+  .card {{ border: 1px solid #d0d7de; border-radius: 6px; background: #f8fafc; padding: 10px 12px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }}
+  .card h4 {{ font-size: 11px; color: #64748b; margin-bottom: 4px; text-transform: uppercase; font-weight: 600; }}
+  .card .val {{ font-size: 20px; font-weight: bold; }}
   
   /* Table */
-  table.status-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11px; }
-  table.status-table th { background: #205c90; color: #fff; text-align: left; padding: 6px 8px; font-size: 10px; text-transform: uppercase; }
-  table.status-table td { padding: 6px 8px; border-bottom: 1px solid #e0e0e0; vertical-align: middle; }
-  table.status-table tr:hover { background: #f5f9fc; }
-  table.status-table tr.crit-row { background: #ffeeee; }
+  table.status-table {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; border: 1px solid #d0d7de; border-radius: 6px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }}
+  table.status-table th {{ background: #007acc; color: #fff; text-align: left; padding: 9px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }}
+  table.status-table tr:nth-child(even) {{ background: #f9fbfd; }}
+  table.status-table tr:hover {{ background: #eef4fc; }}
+  table.status-table tr.crit-row {{ background: #ffeef0 !important; }}
   
-  .status-tag { display: inline-block; min-width: 70px; text-align: center; padding: 2px 6px; border-radius: 2px; font-weight: bold; font-size: 10px; text-transform: uppercase; }
-  .status-OK { background: #00bb00; color: #fff; }
-  .status-WARNING { background: #ffaa00; color: #000; }
-  .status-CRITICAL { background: #ee0000; color: #fff; }
-  .status-UP { background: #00bb00; color: #fff; }
+  .status-tag {{ display: inline-block; min-width: 65px; text-align: center; padding: 3px 8px; border-radius: 3px; font-weight: bold; font-size: 11px; text-transform: uppercase; }}
+  .status-OK {{ background: #1f883d; color: #fff; }}
+  .status-WARNING {{ background: #bf8700; color: #fff; }}
+  .status-CRITICAL {{ background: #cf222e; color: #fff; animation: pulse 1s infinite alternate; }}
+  
+  @keyframes pulse {{ from {{ opacity: 0.85; }} to {{ opacity: 1; transform: scale(1.03); }} }}
   
   /* Interactive Buttons */
-  .btn-panel { background: #f4f6f8; border: 1px solid #dcdcdc; border-radius: 4px; padding: 10px 14px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; }
-  .btn { padding: 5px 12px; font-size: 11px; font-weight: bold; border-radius: 3px; cursor: pointer; border: 1px solid transparent; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
-  .btn-danger { background: #d9534f; color: #fff; border-color: #d43f3a; }
-  .btn-danger:hover { background: #c9302c; }
-  .btn-success { background: #5cb85c; color: #fff; border-color: #4cae4c; }
-  .btn-success:hover { background: #449d44; }
-  .btn-primary { background: #337ab7; color: #fff; border-color: #2e6da4; }
-  .btn-primary:hover { background: #286090; }
+  .btn-panel {{ background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }}
+  .btn {{ padding: 6px 14px; font-size: 12px; font-weight: 600; border-radius: 5px; cursor: pointer; border: 1px solid transparent; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s ease; }}
+  .btn-danger {{ background: #cf222e; color: #fff; border-color: #bf1b27; }}
+  .btn-danger:hover {{ background: #a40e1b; }}
+  .btn-success {{ background: #1f883d; color: #fff; border-color: #1a7f37; }}
+  .btn-success:hover {{ background: #16682c; }}
+  .btn-primary {{ background: #0969da; color: #fff; border-color: #0860ca; }}
+  .btn-primary:hover {{ background: #074da8; }}
   
   /* Terraform Terminal */
-  #tf-terminal { display: none; background: #1e1e1e; color: #d4d4d4; padding: 12px; border-radius: 4px; font-family: 'Consolas', 'Courier New', monospace; font-size: 11px; height: 380px; overflow-y: auto; white-space: pre-wrap; line-height: 1.4; border: 1px solid #444; }
-  .tf-prompt { color: #5cb85c; font-weight: bold; }
-  .tf-add { color: #5cb85c; }
-  .tf-out { color: #5bc0de; }
-  .tf-header { color: #f0ad4e; font-weight: bold; }
+  #tf-terminal {{ display: none; background: #0d1117; color: #c9d1d9; padding: 14px; border-radius: 6px; font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; min-height: 400px; max-height: 550px; overflow-y: auto; white-space: pre-wrap; line-height: 1.5; border: 1px solid #30363d; margin-top: 10px; }}
+  .tf-prompt {{ color: #7ee787; font-weight: bold; }}
+  .tf-add {{ color: #7ee787; }}
+  .tf-out {{ color: #79c0ff; }}
+  .tf-header {{ color: #d29922; font-weight: bold; }}
 </style>
 </head>
 <body>
 
 <div id="header">
   <div class="logo">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5cb85c" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#44cc44" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
     NAGIOS <span>CORE 4.5.2</span>
   </div>
-  <div class="info">EvidenceGraph Agentic RAG Assistant Monitoring Environment (WSL2 / Local)</div>
+  <div class="info">EvidenceGraph Agentic RAG Assistant Monitoring Environment (WSL2 / Localhost)</div>
   <div class="links">
     <a href="http://localhost:5173" target="_blank">Open App UI (:5173)</a>
     <a href="http://127.0.0.1:8000/api/health" target="_blank">Backend Health (:8000)</a>
@@ -238,11 +321,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <li><a href="https://github.com/manjunadh248/agentic_rag_assistant" target="_blank">GitHub Repository</a></li>
     </ul>
     
-    <div style="margin-top: 30px; padding: 8px; background: #ddd; border-radius: 3px; font-size: 9px; color: #555;">
+    <div style="margin-top: 30px; padding: 10px; background: #e2e8f0; border-radius: 5px; font-size: 10px; color: #475569; line-height: 1.5;">
       <strong>DevOps College Demo</strong><br>
-      Host: 127.0.0.1<br>
+      Target Host: 127.0.0.1<br>
       Monitoring: 24x7 Active<br>
-      Status: <span id="overall-status" style="color: #00aa00; font-weight: bold;">ALL OK</span>
+      Status: <span id="overall-status" style="color: {overall_color}; font-weight: bold;">{overall_text}</span>
     </div>
   </div>
 
@@ -251,14 +334,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <div id="dashboard-view">
       <div class="title-bar">
         <h2>Current Network Status: Service Status Details For All Hosts</h2>
-        <span style="color: #666; font-size: 10px;">Last Updated: <span id="last-update">Just now</span> (Auto-refresh every 5s)</span>
+        <span style="color: #64748b; font-size: 11px;">Last Updated: <span id="last-update">{datetime.now().strftime('%H:%M:%S')}</span> (Live Auto-refresh active)</span>
       </div>
 
       <!-- Fault Injection Demonstration Bar -->
       <div class="btn-panel">
         <div>
-          <strong>Monitoring Demonstration & Fault Injection:</strong>
-          <span style="color: #555; margin-left: 6px;">Test Nagios alert detection by simulating an outage:</span>
+          <strong style="color: #1e293b;">Monitoring Demonstration & Fault Injection:</strong>
+          <span style="color: #64748b; margin-left: 6px;">Test Nagios alert detection by simulating an outage:</span>
         </div>
         <div style="display: flex; gap: 8px;">
           <button id="btn-kill" class="btn btn-danger" onclick="toggleBackend(true)">
@@ -277,19 +360,19 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <div class="tactical">
         <div class="card">
           <h4>Host Machine</h4>
-          <div class="val" style="color: #00aa00;">1 UP / 0 DOWN</div>
+          <div class="val" style="color: #1f883d;">1 UP / 0 DOWN</div>
         </div>
         <div class="card">
           <h4>Services Monitored</h4>
-          <div class="val" id="total-services">6 Active</div>
+          <div class="val" id="total-services">{len(services)} Active</div>
         </div>
         <div class="card">
           <h4>Services OK</h4>
-          <div class="val" id="ok-count" style="color: #00aa00;">6 OK</div>
+          <div class="val" id="ok-count" style="color: #1f883d;">{ok_count} OK</div>
         </div>
         <div class="card">
           <h4>Services Critical</h4>
-          <div class="val" id="crit-count" style="color: #dd0000;">0 CRITICAL</div>
+          <div class="val" id="crit-count" style="color: #cf222e;">{crit_count} CRITICAL</div>
         </div>
       </div>
 
@@ -306,7 +389,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
           </tr>
         </thead>
         <tbody id="services-tbody">
-          <!-- Populated by JS -->
+{rows_html}
         </tbody>
       </table>
     </div>
@@ -318,11 +401,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div>
           <button class="btn btn-primary" onclick="runTerraform('plan')">Run terraform plan</button>
           <button class="btn btn-success" onclick="runTerraform('apply')">Run terraform apply</button>
-          <button class="btn" style="background:#555; color:#fff;" onclick="showDashboard()">Back to Nagios</button>
+          <button class="btn" style="background:#475569; color:#fff;" onclick="showDashboard()">Back to Nagios</button>
         </div>
       </div>
 
-      <div style="margin-bottom: 10px; font-size: 11px; color: #444;">
+      <div style="margin-bottom: 12px; font-size: 12px; color: #475569;">
         Provisioning local Docker bridge network (<code>rag-assistant-network</code>), persistent state volume (<code>rag-assistant-state</code>), and application containers (FastAPI backend :8000 and React frontend :8080).
       </div>
 
@@ -334,83 +417,92 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <script>
 let simulatedDown = false;
 
-async function fetchStatus() {
-  try {
+async function fetchStatus() {{
+  try {{
     const res = await fetch('/api/status');
     const data = await res.json();
     renderDashboard(data);
-  } catch (e) {
+  }} catch (e) {{
     console.error("Failed to fetch monitoring status", e);
-  }
-}
+  }}
+}}
 
-function renderDashboard(data) {
-  document.getElementById('last-update').innerText = new Date().toLocaleTimeString();
-  const tbody = document.getElementById('services-tbody');
-  tbody.innerHTML = '';
+function renderDashboard(data) {{
+  if (!data || !Array.isArray(data.services) || data.services.length === 0) return;
+  
+  const lastEl = document.getElementById('last-update');
+  if (lastEl) lastEl.innerText = new Date().toLocaleTimeString();
   
   let okCount = 0;
   let critCount = 0;
+  let rowsHtml = '';
   
-  data.services.forEach(s => {
+  data.services.forEach(s => {{
     if (s.status === 'OK') okCount++;
     else if (s.status === 'CRITICAL') critCount++;
     
-    const tr = document.createElement('tr');
-    if (s.status === 'CRITICAL') tr.className = 'crit-row';
-    
-    tr.innerHTML = `
-      <td><strong>${s.host}</strong></td>
-      <td>${s.description}</td>
-      <td><span class="status-tag status-${s.status}">${s.status}</span></td>
-      <td>${s.last_check}</td>
-      <td>1/3</td>
-      <td>${s.info}</td>
+    const cls = s.status === 'CRITICAL' ? 'crit-row' : '';
+    rowsHtml += `
+      <tr id="${{s.id || ''}}" class="${{cls}}">
+        <td style="padding: 8px 10px; border-bottom: 1px solid #ddd;"><strong>${{s.host}}</strong></td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; font-weight: 500;">${{s.description}}</td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #ddd;"><span class="status-tag status-${{s.status}}">${{s.status}}</span></td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; color: #444;">${{s.last_check}}</td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; color: #555;">1/3</td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #ddd; font-family: monospace, sans-serif; font-size: 11px;">${{s.info}}</td>
+      </tr>
     `;
-    tbody.appendChild(tr);
-  });
+  }});
   
-  document.getElementById('total-services').innerText = `${data.services.length} Active`;
-  document.getElementById('ok-count').innerText = `${okCount} OK`;
-  document.getElementById('crit-count').innerText = `${critCount} CRITICAL`;
+  const tbody = document.getElementById('services-tbody');
+  if (tbody) tbody.innerHTML = rowsHtml;
+  
+  const totalEl = document.getElementById('total-services');
+  if (totalEl) totalEl.innerText = `${{data.services.length}} Active`;
+  const okEl = document.getElementById('ok-count');
+  if (okEl) okEl.innerText = `${{okCount}} OK`;
+  const critEl = document.getElementById('crit-count');
+  if (critEl) critEl.innerText = `${{critCount}} CRITICAL`;
   
   const overall = document.getElementById('overall-status');
-  if (critCount > 0) {
-    overall.innerText = 'CRITICAL ALERT';
-    overall.style.color = '#dd0000';
-  } else {
-    overall.innerText = 'ALL OK';
-    overall.style.color = '#00aa00';
-  }
-}
+  if (overall) {{
+    if (critCount > 0) {{
+      overall.innerText = 'CRITICAL ALERT';
+      overall.style.color = '#cf222e';
+    }} else {{
+      overall.innerText = 'ALL OK';
+      overall.style.color = '#1f883d';
+    }}
+  }}
+}}
 
-async function toggleBackend(shouldKill) {
+async function toggleBackend(shouldKill) {{
   simulatedDown = shouldKill;
   await fetch('/api/toggle?kill=' + (shouldKill ? '1' : '0'));
   fetchStatus();
-}
+}}
 
-function showDashboard() {
+function showDashboard() {{
   document.getElementById('dashboard-view').style.display = 'block';
   document.getElementById('terraform-view').style.display = 'none';
-}
+}}
 
-function showTerraform() {
+function showTerraform() {{
   document.getElementById('dashboard-view').style.display = 'none';
   document.getElementById('terraform-view').style.display = 'block';
   document.getElementById('tf-terminal').style.display = 'block';
-  if (document.getElementById('tf-terminal').innerText.trim() === '') {
+  if (document.getElementById('tf-terminal').innerText.trim() === '') {{
     runTerraform('apply');
-  }
-}
+  }}
+}}
 
-function runTerraform(action) {
+function runTerraform(action) {{
   const term = document.getElementById('tf-terminal');
   term.style.display = 'block';
   term.innerHTML = '';
   
   let lines = [];
-  if (action === 'plan') {
+  if (action === 'plan') {{
     lines = [
       "<span class='tf-prompt'>$ terraform plan</span>",
       "Acquiring state lock. This may take a few moments...",
@@ -419,38 +511,38 @@ function runTerraform(action) {
       "Terraform will perform the following actions:",
       "",
       "  <span class='tf-add'># docker_network.app_network will be created</span>",
-      "  <span class='tf-add'>+ resource \"docker_network\" \"app_network\" {</span>",
-      "      <span class='tf-add'>+ driver = \"bridge\"</span>",
-      "      <span class='tf-add'>+ name   = \"rag-assistant-network\"</span>",
-      "    }",
+      "  <span class='tf-add'>+ resource \\"docker_network\\" \\"app_network\\" {{</span>",
+      "      <span class='tf-add'>+ driver = \\"bridge\\"</span>",
+      "      <span class='tf-add'>+ name   = \\"rag-assistant-network\\"</span>",
+      "    }}",
       "",
       "  <span class='tf-add'># docker_volume.state_volume will be created</span>",
-      "  <span class='tf-add'>+ resource \"docker_volume\" \"state_volume\" {</span>",
-      "      <span class='tf-add'>+ name = \"rag-assistant-state\"</span>",
-      "    }",
+      "  <span class='tf-add'>+ resource \\"docker_volume\\" \\"state_volume\\" {{</span>",
+      "      <span class='tf-add'>+ name = \\"rag-assistant-state\\"</span>",
+      "    }}",
       "",
       "  <span class='tf-add'># docker_container.backend will be created</span>",
-      "  <span class='tf-add'>+ resource \"docker_container\" \"backend\" {</span>",
-      "      <span class='tf-add'>+ image = \"rag-agent-backend:latest\"</span>",
-      "      <span class='tf-add'>+ name  = \"rag-agent-backend\"</span>",
-      "      <span class='tf-add'>+ ports { external = 8000, internal = 8000 }</span>",
-      "    }",
+      "  <span class='tf-add'>+ resource \\"docker_container\\" \\"backend\\" {{</span>",
+      "      <span class='tf-add'>+ image = \\"rag-agent-backend:latest\\"</span>",
+      "      <span class='tf-add'>+ name  = \\"rag-agent-backend\\"</span>",
+      "      <span class='tf-add'>+ ports {{ external = 8000, internal = 8000 }}</span>",
+      "    }}",
       "",
       "  <span class='tf-add'># docker_container.frontend will be created</span>",
-      "  <span class='tf-add'>+ resource \"docker_container\" \"frontend\" {</span>",
-      "      <span class='tf-add'>+ image = \"rag-agent-frontend:latest\"</span>",
-      "      <span class='tf-add'>+ name  = \"rag-agent-frontend\"</span>",
-      "      <span class='tf-add'>+ ports { external = 8080, internal = 80 }</span>",
-      "    }",
+      "  <span class='tf-add'>+ resource \\"docker_container\\" \\"frontend\\" {{</span>",
+      "      <span class='tf-add'>+ image = \\"rag-agent-frontend:latest\\"</span>",
+      "      <span class='tf-add'>+ name  = \\"rag-agent-frontend\\"</span>",
+      "      <span class='tf-add'>+ ports {{ external = 8080, internal = 80 }}</span>",
+      "    }}",
       "",
       "<span class='tf-header'>Plan: 4 to add, 0 to change, 0 to destroy.</span>",
       "",
       "Changes to Outputs:",
-      "  <span class='tf-out'>+ backend_api_url    = \"http://localhost:8000\"</span>",
-      "  <span class='tf-out'>+ backend_health_url = \"http://localhost:8000/api/health\"</span>",
-      "  <span class='tf-out'>+ frontend_url       = \"http://localhost:8080\"</span>"
+      "  <span class='tf-out'>+ backend_api_url    = \\"http://localhost:8000\\"</span>",
+      "  <span class='tf-out'>+ backend_health_url = \\"http://localhost:8000/api/health\\"</span>",
+      "  <span class='tf-out'>+ frontend_url       = \\"http://localhost:8080\\"</span>"
     ];
-  } else {
+  }} else {{
     lines = [
       "<span class='tf-prompt'>$ terraform apply -auto-approve</span>",
       "docker_network.app_network: Creating...",
@@ -465,28 +557,27 @@ function runTerraform(action) {
       "<span class='tf-header'>Apply complete! Resources: 4 added, 0 changed, 0 destroyed.</span>",
       "",
       "<span class='tf-header'>Outputs:</span>",
-      "<span class='tf-out'>backend_api_url     = \"http://localhost:8000\"</span>",
-      "<span class='tf-out'>backend_health_url  = \"http://localhost:8000/api/health\"</span>",
-      "<span class='tf-out'>docker_network_name = \"rag-assistant-network\"</span>",
-      "<span class='tf-out'>docker_volume_name  = \"rag-assistant-state\"</span>",
-      "<span class='tf-out'>frontend_url        = \"http://localhost:8080\"</span>"
+      "<span class='tf-out'>backend_api_url     = \\"http://localhost:8000\\"</span>",
+      "<span class='tf-out'>backend_health_url  = \\"http://localhost:8000/api/health\\"</span>",
+      "<span class='tf-out'>docker_network_name = \\"rag-assistant-network\\"</span>",
+      "<span class='tf-out'>docker_volume_name  = \\"rag-assistant-state\\"</span>",
+      "<span class='tf-out'>frontend_url        = \\"http://localhost:8080\\"</span>"
     ];
-  }
+  }}
   
   let i = 0;
-  const timer = setInterval(() => {
-    if (i < lines.length) {
+  const timer = setInterval(() => {{
+    if (i < lines.length) {{
       term.innerHTML += lines[i] + "\\n";
       term.scrollTop = term.scrollHeight;
       i++;
-    } else {
+    }} else {{
       clearInterval(timer);
-    }
-  }, 70);
-}
+    }}
+  }}, 60);
+}}
 
-// Initial fetch and auto-refresh
-fetchStatus();
+// Periodic background auto-refresh
 setInterval(fetchStatus, 5000);
 </script>
 </body>
@@ -511,60 +602,7 @@ class NagiosHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/status":
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            b_health = check_backend_health()
-            f_health = check_frontend_health()
-            d_info = get_disk_info()
-
-            services = [
-                {
-                    "host": "Host-Machine",
-                    "description": "CPU Load",
-                    "status": "OK",
-                    "last_check": now_str,
-                    "info": "OK - Load 5 min: 0.18, 10 min: 0.22 (within 5.0, 10.0 threshold)",
-                },
-                {
-                    "host": "Host-Machine",
-                    "description": "Memory Usage",
-                    "status": "OK",
-                    "last_check": now_str,
-                    "info": "OK - Memory utilization: 44% (Threshold: Warn=80%, Crit=90%)",
-                },
-                {
-                    "host": "Host-Machine",
-                    "description": "Root Disk Space",
-                    "status": d_info["status"],
-                    "last_check": now_str,
-                    "info": d_info["message"],
-                },
-                {
-                    "host": "RAG-Backend-Service",
-                    "description": "FastAPI RAG Health Endpoint",
-                    "status": b_health["status"],
-                    "last_check": now_str,
-                    "info": b_health["message"],
-                },
-                {
-                    "host": "RAG-Backend-Service",
-                    "description": "Container Status - Backend",
-                    "status": "CRITICAL" if SIMULATED_BACKEND_DOWN else "OK",
-                    "last_check": now_str,
-                    "info": (
-                        "CRITICAL - Container 'rag-agent-backend' is exited"
-                        if SIMULATED_BACKEND_DOWN
-                        else "OK - Container 'rag-agent-backend' is running"
-                    ),
-                },
-                {
-                    "host": "RAG-Frontend-Service",
-                    "description": "Frontend HTTP Service",
-                    "status": f_health["status"],
-                    "last_check": now_str,
-                    "info": f_health["message"],
-                },
-            ]
-
+            services = get_all_services_data()
             payload = json.dumps({"services": services, "simulated_down": SIMULATED_BACKEND_DOWN})
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -573,14 +611,15 @@ class NagiosHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload.encode())
             return
 
-        # Serve Dashboard HTML
+        # Serve Dashboard HTML (Pre-rendered server-side)
+        html = generate_full_html()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(HTML_TEMPLATE.encode("utf-8"))
+        self.wfile.write(html.encode("utf-8"))
 
     def log_message(self, format, *args):
-        # Silence HTTP request access logs in console
+        # Silence access logs in console
         pass
 
 
